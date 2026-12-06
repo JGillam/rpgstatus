@@ -189,6 +189,8 @@ export async function getState<T extends GmSnapshot | PlayerSnapshot = GmSnapsho
  * corrections). All optional; server clamps/validates.
  */
 export interface PlayerPatch {
+  /** GM-only rename (typo fixes); 1-24 chars after trim. A player token gets 403. */
+  name?: string;
   /** Character-setup max (D16 range). Raising/lowering re-clamps the current track server-side. */
   maxWounds?: number;
   /** Character-setup max (D16 range). Raising/lowering re-clamps the current track server-side. */
@@ -244,6 +246,9 @@ export interface MobPatch {
   tier?: MobTier;
   maxHp?: number;
   hp?: number;
+  /** 0 = no Shock track. Changing it re-clamps the stored current server-side. */
+  maxShock?: number;
+  shock?: number;
   revealed?: boolean;
   actedThisRound?: boolean;
   conditions?: AppliedCondition[];
@@ -254,6 +259,8 @@ export interface AddMobsInput {
   label: string;
   tier: MobTier;
   maxHp: number;
+  /** 0 = no Shock track (the default). */
+  maxShock: number;
   count: number;
   startsHidden: boolean;
 }

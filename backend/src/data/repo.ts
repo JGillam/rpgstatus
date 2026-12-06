@@ -83,6 +83,9 @@ export interface MobItem extends Keyed {
   tier: MobTier;
   maxHp: number;
   hp: number;
+  /** Absent on mobs written before mob Shock existed — read as 0 (no track). */
+  maxShock?: number;
+  shock?: number;
   revealed: boolean;
   actedThisRound: boolean;
   conditions: AppliedCondition[];
@@ -151,6 +154,8 @@ export function toMob(it: MobItem): Mob {
     tier: it.tier,
     maxHp: it.maxHp,
     hp: it.hp,
+    maxShock: it.maxShock ?? 0,
+    shock: it.shock ?? 0,
     revealed: it.revealed,
     actedThisRound: it.actedThisRound,
     conditions: it.conditions ?? [],
@@ -171,6 +176,7 @@ export interface Hydrated {
 
 /** The subset of a Player that a Phase-1 PATCH may set. Only provided keys are written. */
 export interface PlayerPatch {
+  name?: string;
   maxWounds?: number;
   wounds?: number;
   maxShock?: number;
@@ -199,6 +205,7 @@ export interface MobSpec {
   label: string;
   tier: MobTier;
   maxHp: number;
+  maxShock: number;
   startsHidden: boolean;
 }
 
@@ -208,6 +215,8 @@ export interface MobPatch {
   tier?: MobTier;
   maxHp?: number;
   hp?: number;
+  maxShock?: number;
+  shock?: number;
   revealed?: boolean;
   actedThisRound?: boolean;
   conditions?: AppliedCondition[];
@@ -590,6 +599,8 @@ export class Repo {
         tier: spec.tier,
         maxHp: spec.maxHp,
         hp: spec.maxHp,
+        maxShock: spec.maxShock,
+        shock: spec.maxShock,
         revealed: !spec.startsHidden,
         actedThisRound: false,
         conditions: [],
@@ -646,6 +657,8 @@ export class Repo {
       tier: src.tier,
       maxHp: src.maxHp,
       hp: src.hp,
+      maxShock: src.maxShock ?? 0,
+      shock: src.shock ?? 0,
       revealed: src.revealed,
       actedThisRound: src.actedThisRound,
       conditions: src.conditions ?? [],

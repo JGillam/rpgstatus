@@ -36,6 +36,7 @@ import {
   updatePlayer,
   updateSession,
   type AddMobsInput,
+  type MobPatch,
   type PlayerPatch,
 } from '@/lib/api';
 import { clearIdentity, loadIdentity } from '@/lib/identity';
@@ -86,6 +87,16 @@ interface HeroEditTarget {
   maxWounds: number;
   maxShock: number;
   wounds: number;
+  shock: number;
+}
+
+/** Open-time snapshot backing the mob edit dialog (same no-clobber reason as heroes). */
+interface MobEditTarget {
+  id: string;
+  label: string;
+  maxHp: number;
+  hp: number;
+  maxShock: number;
   shock: number;
 }
 
@@ -202,6 +213,8 @@ function GmConsole({ snapshot, code, token, freshness, refresh, onEnded }: Conso
     .map((p) => (playerOv[p.id] ? { ...p, ...playerOv[p.id] } : p));
   const mobs = snapshot.mobs
     .filter((m) => !hidden.has(m.id))
+    // Rollout skew: a backend from before mob Shock omits the fields — read as "no track".
+    .map((m) => ({ ...m, maxShock: m.maxShock ?? 0, shock: m.shock ?? 0 }))
     .map((m) => (mobOv[m.id] ? { ...m, ...mobOv[m.id] } : m));
   const log = snapshot.log;
 
@@ -210,6 +223,8 @@ function GmConsole({ snapshot, code, token, freshness, refresh, onEnded }: Conso
 
   const activePlayers = admitted.filter((p) => p.status === 'active');
   const actedCount = activePlayers.filter((p) => p.actedThisRound).length;
+  const liveMobs = mobs.filter((m) => m.hp > 0);
+  const mobActedCount = liveMobs.filter((m) => m.actedThisRound).length;
 
   const nameByIndex = useMemo(() => {
     const m = new Map<number, string>();
@@ -222,6 +237,7 @@ function GmConsole({ snapshot, code, token, freshness, refresh, onEnded }: Conso
   const [tooltipId, setTooltipId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [editHero, setEditHero] = useState<HeroEditTarget | null>(null);
+  const [editMob, setEditMob] = useState<MobEditTarget | null>(null);
   // `confirm === 'round'` drives the INLINE round confirm inside the Round Control card;
   // `confirm === 'end'` drives the End-session modal. `ended` shows the farewell overlay.
   const [confirm, setConfirm] = useState<'end' | 'round' | null>(null);
@@ -269,12 +285,12 @@ function GmConsole({ snapshot, code, token, freshness, refresh, onEnded }: Conso
     );
   }
 
-  function patchMob(id: string, patch: Partial<Mob>) {
+  function patchMob(id: string, patch: Partial<Mob>, body: MobPatch = patch) {
     setMobOv((o) => ({ ...o, [id]: { ...o[id], ...patch } }));
     enqueue(
       `mob:${id}`,
       async () => {
-        await updateMob(code, token, id, patch);
+        await updateMob(code, token, id, body);
       },
       () => setMobOv({}),
     );
@@ -362,6 +378,12 @@ function GmConsole({ snapshot, code, token, freshness, refresh, onEnded }: Conso
       const v = clampCurrent(m.hp + d, m.maxHp);
       if (v !== m.hp) patchMob(m.id, { hp: v });
     },
+    onShock: (m, d) => {
+      const v = clampCurrent(m.shock + d, m.maxShock);
+      if (v !== m.shock) patchMob(m.id, { shock: v });
+    },
+    onEdit: (m) =>
+      setEditMob({ id: m.id, label: m.label, maxHp: m.maxHp, hp: m.hp, maxShock: m.maxShock, shock: m.shock }),
     onKill: (m) => {
       if (m.hp !== 0) patchMob(m.id, { hp: 0 });
     },
@@ -410,24 +432,53 @@ function GmConsole({ snapshot, code, token, freshness, refresh, onEnded }: Conso
     else patchMob(condTarget.id, { conditions: next });
   };
 
-  // --- hero-edit (✎ — GM corrects setup maximums, D26) ----------------------
-  const saveHeroEdit = (maxWounds: number, maxShock: number) => {
+  // --- hero-edit (✎ — GM fixes a mistyped name or setup maximums, D26) -------
+  const saveHeroEdit = (name: string, maxWounds: number, maxShock: number) => {
     const id = editHero?.id;
     setEditHero(null);
     const p = id ? players.find((x) => x.id === id) : undefined;
-    if (!p || (maxWounds === p.maxWounds && maxShock === p.maxShock)) return;
-    patchPlayer(
-      p.id,
+    if (!p) return;
+    const body: PlayerPatch = {};
+    const overlay: Partial<Player> = {};
+    if (name && name !== p.name) {
+      body.name = name;
+      overlay.name = name;
+    }
+    if (maxWounds !== p.maxWounds || maxShock !== p.maxShock) {
       // Overlay mirrors the server's re-clamp of the current tracks…
-      {
+      Object.assign(overlay, {
         maxWounds,
         maxShock,
         wounds: clampCurrent(p.wounds, maxWounds),
         shock: clampCurrent(p.shock, maxShock),
-      },
+      });
       // …but only the maxes go over the wire (currents stay server-authoritative).
-      { maxWounds, maxShock },
-    );
+      Object.assign(body, { maxWounds, maxShock });
+    }
+    if (Object.keys(body).length) patchPlayer(p.id, overlay, body);
+  };
+
+  // --- mob-edit (name / max HP / max Shock) -----------------------------------
+  const saveMobEdit = (label: string, maxHp: number, maxShock: number) => {
+    const id = editMob?.id;
+    setEditMob(null);
+    const m = id ? mobs.find((x) => x.id === id) : undefined;
+    if (!m) return;
+    const body: MobPatch = {};
+    const overlay: Partial<Mob> = {};
+    if (label && label !== m.label) {
+      body.label = label;
+      overlay.label = label;
+    }
+    if (maxHp !== m.maxHp) {
+      body.maxHp = maxHp;
+      Object.assign(overlay, { maxHp, hp: clampCurrent(m.hp, maxHp) });
+    }
+    if (maxShock !== m.maxShock) {
+      body.maxShock = maxShock;
+      Object.assign(overlay, { maxShock, shock: clampCurrent(m.shock, maxShock) });
+    }
+    if (Object.keys(body).length) patchMob(m.id, overlay, body);
   };
 
   // --- add-mob / end-session ------------------------------------------------
@@ -531,6 +582,8 @@ function GmConsole({ snapshot, code, token, freshness, refresh, onEnded }: Conso
             round={session.round}
             actedCount={actedCount}
             activeCount={activePlayers.length}
+            mobActedCount={mobActedCount}
+            mobCount={liveMobs.length}
             confirming={confirm === 'round'}
             onAsk={() => setConfirm('round')}
             onConfirm={doNextRound}
@@ -659,6 +712,7 @@ function GmConsole({ snapshot, code, token, freshness, refresh, onEnded }: Conso
 
       {/* ---- Hero-edit dialog (✎ — correct setup maximums) ---- */}
       <HeroEditDialog hero={editHero} onClose={() => setEditHero(null)} onSave={saveHeroEdit} />
+      <MobEditDialog mob={editMob} onClose={() => setEditMob(null)} onSave={saveMobEdit} />
 
       {/* ---- End-session confirm ---- */}
       <EndSessionDialog open={confirm === 'end'} onClose={() => setConfirm(null)} onConfirm={confirmEnd} />
@@ -740,6 +794,8 @@ function RoundControlCard({
   round,
   actedCount,
   activeCount,
+  mobActedCount,
+  mobCount,
   confirming,
   onAsk,
   onConfirm,
@@ -748,6 +804,8 @@ function RoundControlCard({
   round: number;
   actedCount: number;
   activeCount: number;
+  mobActedCount: number;
+  mobCount: number;
   confirming: boolean;
   onAsk: () => void;
   onConfirm: () => void;
@@ -762,15 +820,20 @@ function RoundControlCard({
         <span className="whitespace-nowrap font-display text-[34px] font-bold leading-none text-text">
           ROUND {round}
         </span>
-        <span className="font-body text-xs font-medium italic leading-none text-muted">
-          {actedCount} of {activeCount} acted
+        <span className="font-body text-xs font-medium italic leading-[1.4] text-muted">
+          Heroes {actedCount} of {activeCount} acted
+          {mobCount > 0 && (
+            <>
+              {' · '}Mobs {mobActedCount} of {mobCount}
+            </>
+          )}
         </span>
       </div>
       <div className="mt-3.5">
         {confirming ? (
           <div className="flex flex-wrap items-center gap-[9px]">
             <span className="text-[11px] leading-[1.3] text-text-2">
-              Reset every hero&apos;s <b className="text-text">Acted</b> flag?
+              Reset <b className="text-text">Acted</b> for every hero and mob?
             </span>
             <button
               type="button"
@@ -1077,11 +1140,11 @@ function PlayerCard({ p, actions }: { p: Player; actions: PlayerActions }) {
           <button
             type="button"
             aria-label={`Edit ${p.name}`}
-            title="Edit hero"
+            title="Edit name and maximums"
             onClick={() => actions.onEdit(p)}
-            className="rounded-[3px] border border-default bg-transparent px-2 py-1.5 font-display text-[12px] font-semibold leading-none text-muted transition-colors hover:border-gold hover:text-gold"
+            className="whitespace-nowrap rounded-[3px] border border-default bg-transparent px-2 py-1.5 font-display text-[9px] font-semibold leading-none tracking-[0.5px] text-muted transition-colors hover:border-gold hover:text-gold"
           >
-            ✎
+            ✎ EDIT
           </button>
           <button
             type="button"
@@ -1209,6 +1272,8 @@ function StatusSelect({ value, onChange }: { value: PlayerStatus; onChange: (s: 
 
 interface MobActions {
   onHp: (m: Mob, d: number) => void;
+  onShock: (m: Mob, d: number) => void;
+  onEdit: (m: Mob) => void;
   onKill: (m: Mob) => void;
   onReveal: (m: Mob) => void;
   onActed: (m: Mob) => void;
@@ -1253,6 +1318,7 @@ function MobRow({ m, actions }: { m: Mob; actions: MobActions }) {
   const color = coarseColor(c);
   const dead = c === 'dead';
   const hidden = !m.revealed;
+  const hasShock = m.maxShock > 0;
 
   return (
     <div
@@ -1294,25 +1360,23 @@ function MobRow({ m, actions }: { m: Mob; actions: MobActions }) {
             <span className="font-body text-[10px] font-semibold leading-none text-faint">
               {m.hp} / {m.maxHp} HP
             </span>
+            {hasShock && (
+              <span className="font-body text-[10px] font-semibold leading-none" style={{ color: 'var(--color-shock)' }}>
+                {m.shock} / {m.maxShock} SHOCK
+              </span>
+            )}
           </div>
         </div>
-        <div className="inline-flex shrink-0 items-center overflow-hidden rounded-[3px] border border-default">
-          <button
-            type="button"
-            aria-label="Decrease HP"
-            onClick={() => actions.onHp(m, -1)}
-            className="bg-raised px-2 py-1 font-display text-[12px] font-semibold leading-none text-text-2 transition-colors hover:text-text"
-          >
-            −
-          </button>
-          <button
-            type="button"
-            aria-label="Increase HP"
-            onClick={() => actions.onHp(m, 1)}
-            className="border-l border-default bg-raised px-2 py-1 font-display text-[12px] font-semibold leading-none text-text-2 transition-colors hover:text-text"
-          >
-            +
-          </button>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <MobStepper label="HP" onDec={() => actions.onHp(m, -1)} onInc={() => actions.onHp(m, 1)} />
+          {hasShock && (
+            <MobStepper
+              label="Shock"
+              color="var(--color-shock)"
+              onDec={() => actions.onShock(m, -1)}
+              onInc={() => actions.onShock(m, 1)}
+            />
+          )}
         </div>
       </div>
 
@@ -1330,6 +1394,15 @@ function MobRow({ m, actions }: { m: Mob; actions: MobActions }) {
           }
         >
           {m.revealed ? 'HIDE' : 'REVEAL'}
+        </button>
+        <button
+          type="button"
+          onClick={() => actions.onEdit(m)}
+          aria-label={`Edit ${m.label}`}
+          title="Edit name, max HP and max Shock"
+          className="rounded-[3px] border border-default bg-transparent px-[9px] py-1.5 font-display text-[9px] font-semibold leading-none tracking-[0.5px] text-muted transition-colors hover:border-gold hover:text-gold"
+        >
+          ✎ EDIT
         </button>
         <button
           type="button"
@@ -1368,6 +1441,40 @@ function MobRow({ m, actions }: { m: Mob; actions: MobActions }) {
           />
         ))}
         <AddCondButton onClick={() => actions.onOpenConditions(m)} />
+      </div>
+    </div>
+  );
+}
+
+/** Compact labelled −/+ pair on a mob row (HP, and Shock when the mob tracks it). */
+function MobStepper({
+  label,
+  color,
+  onDec,
+  onInc,
+}: {
+  label: string;
+  color?: string;
+  onDec: () => void;
+  onInc: () => void;
+}) {
+  const btn =
+    'bg-raised px-2 py-1 font-display text-[12px] font-semibold leading-none text-text-2 transition-colors hover:text-text';
+  return (
+    <div className="flex items-center gap-1.5">
+      <span
+        className="font-display text-[8px] font-semibold uppercase leading-none tracking-[1px] text-faint"
+        style={color ? { color } : undefined}
+      >
+        {label}
+      </span>
+      <div className="inline-flex items-center overflow-hidden rounded-[3px] border border-default">
+        <button type="button" aria-label={`Decrease ${label}`} onClick={onDec} className={btn}>
+          −
+        </button>
+        <button type="button" aria-label={`Increase ${label}`} onClick={onInc} className={cn(btn, 'border-l border-default')}>
+          +
+        </button>
       </div>
     </div>
   );
@@ -1576,6 +1683,7 @@ function AddMobDialog({
   const [label, setLabel] = useState<string>(DEFAULTS.mob.label);
   const [tier, setTier] = useState<MobTier>(DEFAULTS.mob.tier);
   const [maxHp, setMaxHp] = useState<number>(DEFAULTS.mob.maxHp);
+  const [maxShock, setMaxShock] = useState<number>(DEFAULTS.mob.maxShock);
   const [count, setCount] = useState<number>(DEFAULTS.mob.count);
   const [startsHidden, setStartsHidden] = useState<boolean>(DEFAULTS.mob.startsHidden);
   const [busy, setBusy] = useState(false);
@@ -1586,6 +1694,7 @@ function AddMobDialog({
     setLabel(DEFAULTS.mob.label);
     setTier(DEFAULTS.mob.tier);
     setMaxHp(DEFAULTS.mob.maxHp);
+    setMaxShock(DEFAULTS.mob.maxShock);
     setCount(DEFAULTS.mob.count);
     setStartsHidden(DEFAULTS.mob.startsHidden);
     setBusy(false);
@@ -1600,6 +1709,7 @@ function AddMobDialog({
         label: label.trim() || DEFAULTS.mob.label,
         tier,
         maxHp: Math.max(LIMITS.mobMaxHp.min, maxHp),
+        maxShock: Math.max(LIMITS.mobMaxShock.min, maxShock),
         count,
         startsHidden,
       });
@@ -1721,6 +1831,44 @@ function AddMobDialog({
           </div>
 
           <div className="flex min-w-0 flex-1 flex-col gap-[7px]">
+            <FieldLabel>MAX SHOCK</FieldLabel>
+            <div className="flex items-center gap-1.5 rounded border border-default bg-bg p-1">
+              <button
+                type="button"
+                aria-label="Decrease max Shock"
+                onClick={() => setMaxShock((v) => Math.max(LIMITS.mobMaxShock.min, v - 1))}
+                disabled={maxShock <= LIMITS.mobMaxShock.min}
+                className={stepClass}
+              >
+                −
+              </button>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={LIMITS.mobMaxShock.min}
+                value={maxShock}
+                onChange={(e) =>
+                  setMaxShock(Math.max(LIMITS.mobMaxShock.min, Number.parseInt(e.target.value, 10) || 0))
+                }
+                aria-label="Max Shock"
+                className="min-w-0 flex-1 bg-transparent text-center font-display text-[17px] font-bold leading-none outline-none"
+                style={{ color: 'var(--color-shock)' }}
+              />
+              <button
+                type="button"
+                aria-label="Increase max Shock"
+                onClick={() => setMaxShock((v) => v + 1)}
+                className={stepClass}
+              >
+                +
+              </button>
+            </div>
+            <span className="font-body text-[10px] italic leading-[1.35] text-faint">0 = no Shock track</span>
+          </div>
+        </div>
+
+        <div className="flex gap-3.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-[7px]">
             <FieldLabel>HOW MANY?</FieldLabel>
             <div className="flex items-center gap-1.5 rounded border border-default bg-bg p-1">
               <button
@@ -1801,8 +1949,9 @@ function HeroEditDialog({
 }: {
   hero: HeroEditTarget | null;
   onClose: () => void;
-  onSave: (maxWounds: number, maxShock: number) => void;
+  onSave: (name: string, maxWounds: number, maxShock: number) => void;
 }) {
+  const [name, setName] = useState('');
   const [wounds, setWounds] = useState('');
   const [shock, setShock] = useState('');
   // `prev` keeps the last target so the content survives the Dialog's exit fade.
@@ -1813,6 +1962,7 @@ function HeroEditDialog({
   useEffect(() => {
     if (hero) {
       setPrev(hero);
+      setName(hero.name);
       setWounds(String(hero.maxWounds));
       setShock(String(hero.maxShock));
     }
@@ -1821,11 +1971,13 @@ function HeroEditDialog({
   const view = hero ?? prev;
   const w = parseIntOrNull(wounds);
   const s = parseIntOrNull(shock);
-  const valid = w !== null && s !== null;
+  const trimmedName = name.trim();
+  const valid = w !== null && s !== null && trimmedName.length >= LIMITS.name.min;
 
   const commit = () => {
-    if (!hero || w === null || s === null) return;
+    if (!hero || w === null || s === null || !valid) return;
     onSave(
+      trimmedName,
       clamp(w, LIMITS.maxWounds.min, LIMITS.maxWounds.max),
       clamp(s, LIMITS.maxShock.min, LIMITS.maxShock.max),
     );
@@ -1861,7 +2013,7 @@ function HeroEditDialog({
         <span className="flex flex-col gap-1">
           <span>Edit {view?.name}</span>
           <span className="font-body text-[11px] font-normal italic tracking-normal text-muted">
-            Correct the maximums set during setup
+            Fix a mistyped name or the maximums set during setup
           </span>
         </span>
       }
@@ -1886,6 +2038,7 @@ function HeroEditDialog({
       }
     >
       <div className="flex flex-col gap-3.5">
+        <NameField value={name} max={LIMITS.name.max} onChange={setName} onEnter={commit} />
         <FieldLabel>MAXIMUMS</FieldLabel>
         <div className="flex gap-3.5">
           <MaxField
@@ -1909,6 +2062,144 @@ function HeroEditDialog({
         </div>
         <span className="font-body text-[10px] italic leading-[1.4] text-faint">
           Lowering a maximum below the current value pulls the current down to match.
+        </span>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Text field for a hero / mob name in the edit dialogs. */
+function NameField({
+  value,
+  max,
+  onChange,
+  onEnter,
+}: {
+  value: string;
+  max: number;
+  onChange: (v: string) => void;
+  onEnter: () => void;
+}) {
+  return (
+    <label className="flex flex-col gap-[7px]">
+      <FieldLabel>NAME</FieldLabel>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') onEnter();
+        }}
+        maxLength={max}
+        className="rounded border border-default bg-bg px-3 py-2.5 text-sm text-text outline-none placeholder:text-faint focus-visible:border-emphasis"
+      />
+    </label>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Mob-edit dialog (✎ EDIT on a mob row — name, max HP, max Shock)
+// ---------------------------------------------------------------------------
+
+function MobEditDialog({
+  mob,
+  onClose,
+  onSave,
+}: {
+  mob: MobEditTarget | null;
+  onClose: () => void;
+  onSave: (label: string, maxHp: number, maxShock: number) => void;
+}) {
+  const [label, setLabel] = useState('');
+  const [hp, setHp] = useState('');
+  const [shock, setShock] = useState('');
+  // `prev` keeps the last target so the content survives the Dialog's exit fade.
+  const [prev, setPrev] = useState<MobEditTarget | null>(null);
+
+  useEffect(() => {
+    if (mob) {
+      setPrev(mob);
+      setLabel(mob.label);
+      setHp(String(mob.maxHp));
+      setShock(String(mob.maxShock));
+    }
+  }, [mob]);
+
+  const view = mob ?? prev;
+  const h = parseIntOrNull(hp);
+  const s = parseIntOrNull(shock);
+  const trimmed = label.trim();
+  const valid = h !== null && s !== null && trimmed.length > 0;
+
+  const commit = () => {
+    if (!mob || h === null || s === null || !valid) return;
+    onSave(trimmed, Math.max(LIMITS.mobMaxHp.min, h), Math.max(LIMITS.mobMaxShock.min, s));
+  };
+
+  const stepHp = (d: number) =>
+    setHp((v) => String(Math.max(LIMITS.mobMaxHp.min, (parseIntOrNull(v) ?? view?.maxHp ?? LIMITS.mobMaxHp.min) + d)));
+  const stepShock = (d: number) =>
+    setShock((v) =>
+      String(Math.max(LIMITS.mobMaxShock.min, (parseIntOrNull(v) ?? view?.maxShock ?? LIMITS.mobMaxShock.min) + d)),
+    );
+
+  return (
+    <Dialog
+      open={mob !== null}
+      onClose={onClose}
+      widthClass="max-w-[420px]"
+      title={
+        <span className="flex flex-col gap-1">
+          <span>Edit {view?.label}</span>
+          <span className="font-body text-[11px] font-normal italic tracking-normal text-muted">
+            Rename it or change its maximums
+          </span>
+        </span>
+      }
+      footer={
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded border border-default bg-transparent px-4 py-2.5 font-display text-[11px] font-semibold leading-none tracking-[0.5px] text-muted transition-colors hover:border-emphasis hover:text-text"
+          >
+            CANCEL
+          </button>
+          <button
+            type="button"
+            onClick={commit}
+            disabled={!valid}
+            className="rounded bg-gold px-[18px] py-2.5 font-display text-[11px] font-bold leading-none tracking-[1px] text-on-gold transition-colors hover:bg-gold-hi disabled:opacity-50"
+          >
+            SAVE CHANGES
+          </button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3.5">
+        <NameField value={label} max={MOB_LABEL_MAX} onChange={setLabel} onEnter={commit} />
+        <FieldLabel>MAXIMUMS</FieldLabel>
+        <div className="flex gap-3.5">
+          <MaxField
+            label="MAX HP"
+            color="var(--color-text)"
+            value={hp}
+            now={view?.hp ?? 0}
+            onChange={setHp}
+            onStep={stepHp}
+            onEnter={commit}
+          />
+          <MaxField
+            label="MAX SHOCK"
+            color="var(--color-shock)"
+            value={shock}
+            now={view?.shock ?? 0}
+            onChange={setShock}
+            onStep={stepShock}
+            onEnter={commit}
+          />
+        </div>
+        <span className="font-body text-[10px] italic leading-[1.4] text-faint">
+          Max Shock 0 means the mob has no Shock track.
         </span>
       </div>
     </Dialog>
@@ -2097,9 +2388,12 @@ function ActedButton({ acted, onClick }: { acted: boolean; onClick: () => void }
     <button
       type="button"
       onClick={onClick}
+      title={acted ? 'Acted this round — click to undo' : 'Mark as acted this round'}
       className={cn(
-        'whitespace-nowrap rounded-[3px] border px-2 py-1.5 font-display text-[9px] leading-none tracking-[0.5px]',
-        acted ? 'font-bold' : 'font-semibold',
+        'cursor-pointer whitespace-nowrap rounded-[3px] border px-2 py-1.5 font-display text-[9px] leading-none tracking-[0.5px] transition-colors',
+        acted
+          ? 'font-bold'
+          : 'border-gold/55 bg-gold/[0.07] font-semibold text-gold hover:border-gold hover:bg-gold/15 hover:text-gold-hi',
       )}
       style={
         acted
@@ -2108,10 +2402,10 @@ function ActedButton({ acted, onClick }: { acted: boolean; onClick: () => void }
               background: alpha('var(--color-status-active)', 14),
               borderColor: alpha('var(--color-status-active)', 45),
             }
-          : { color: 'var(--color-muted)', background: 'transparent', borderColor: 'var(--color-default)' }
+          : undefined
       }
     >
-      {acted ? '✓ ACTED' : 'NOT YET'}
+      {acted ? '✓ ACTED' : '○ MARK ACTED'}
     </button>
   );
 }
