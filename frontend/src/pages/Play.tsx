@@ -242,9 +242,13 @@ function PlayerBoard({ snapshot, code, token, freshness, onLeave, refresh }: Boa
     URL.revokeObjectURL(url);
   };
 
-  const roster = players.map((p) => (you && p.id === youId ? you : p));
+  // Only admitted players are on the table: the snapshot's roster also carries lobby
+  // (pending), ignored and kicked ('removed') tombstones (D21). Those stay in `players`
+  // so nameByIndex can still name their past log entries, but never render as seats.
+  const seated = players.filter((p) => p.presence === 'admitted');
+  const roster = seated.map((p) => (you && p.id === youId ? you : p));
   const actedCount = roster.filter((p) => p.actedThisRound).length;
-  const others = players.filter((p) => p.id !== youId);
+  const others = seated.filter((p) => p.id !== youId);
   const tooltipDef = tooltipId ? conditionDef(tooltipId) : undefined;
 
   return (
