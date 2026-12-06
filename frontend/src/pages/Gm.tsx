@@ -445,16 +445,18 @@ function GmConsole({ snapshot, code, token, freshness, refresh, onEnded }: Conso
       body.name = name;
       overlay.name = name;
     }
-    if (maxWounds !== p.maxWounds || maxShock !== p.maxShock) {
-      // Overlay mirrors the server's re-clamp of the current tracks…
-      Object.assign(overlay, {
-        maxWounds,
-        maxShock,
-        wounds: clampCurrent(p.wounds, maxWounds),
-        shock: clampCurrent(p.shock, maxShock),
-      });
-      // …but only the maxes go over the wire (currents stay server-authoritative).
-      Object.assign(body, { maxWounds, maxShock });
+    // A max edit keeps damage TAKEN (D30, paper-sheet reading): 12 max with 5 taken
+    // raised to 14 is still 5 taken. Storage holds remaining, so send the new max with
+    // the matching remaining (taken ≥ new max fills the track: remaining 0).
+    if (maxWounds !== p.maxWounds) {
+      const wounds = clampCurrent(maxWounds - (p.maxWounds - p.wounds), maxWounds);
+      Object.assign(overlay, { maxWounds, wounds });
+      Object.assign(body, { maxWounds, wounds });
+    }
+    if (maxShock !== p.maxShock) {
+      const shock = clampCurrent(maxShock - (p.maxShock - p.shock), maxShock);
+      Object.assign(overlay, { maxShock, shock });
+      Object.assign(body, { maxShock, shock });
     }
     if (Object.keys(body).length) patchPlayer(p.id, overlay, body);
   };
@@ -2071,9 +2073,6 @@ function HeroEditDialog({
             onEnter={commit}
           />
         </div>
-        <span className="font-body text-[10px] italic leading-[1.4] text-faint">
-          Lowering a maximum below the current value pulls the current down to match.
-        </span>
       </div>
     </Dialog>
   );
