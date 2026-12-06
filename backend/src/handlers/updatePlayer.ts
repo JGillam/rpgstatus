@@ -3,7 +3,8 @@
 //   maxWounds/maxShock are the character-setup tracks (clamped to LIMITS); raising or
 //   lowering a max re-clamps the stored current track so it can never exceed the new max.
 // Auth: a player may edit ONLY their own character; the GM may edit any (authorize).
-//   401 invalid/expired/wrong-code token · 404 no such player · 403 wrong player.
+//   401 invalid/expired/wrong-code token · 404 no such player · 403 wrong player, or a
+//   player token whose player is no longer admitted (kicked, D21).
 // 200: { player: <mapped Player> }
 
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
@@ -57,6 +58,12 @@ export const handler = async (
     // A player edits only their own character; the GM edits any (§4 matrix).
     if (!authorize(claims, { kind: 'player', playerIndex: target.index })) {
       throw forbidden('not allowed to edit this character');
+    }
+    // For a player token, authorize() has matched target.index to the token, so the
+    // target IS the actor. A kicked player's token stays valid until expiry (D21), so
+    // require the actor to still be admitted. GM tokens skip this.
+    if (claims.role !== 'gm' && target.presence !== 'admitted') {
+      throw forbidden('player is no longer in this session');
     }
 
     const body = parseJson<UpdateBody>(event);
