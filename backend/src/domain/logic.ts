@@ -128,7 +128,9 @@ export function projectMob(mob: Mob): MobPublicView {
  * SECURITY-CRITICAL (§8/§9.1): derive a player's snapshot from the GM snapshot.
  * - Unrevealed mobs are dropped entirely (default-hidden: only `revealed === true` survives).
  * - Surviving mobs are coarsened via projectMob (no exact HP / acted flag leaks).
- * - `players` pass through unchanged (the roster is shared, §7.5).
+ * - `players` is the shared roster (§7.5): admitted players only, plus the caller's own
+ *   record whatever its presence (so a kicked client can render its "removed" takeover).
+ *   Pending / ignored / kicked players never reach other phones (D21).
  * - Ruin is nulled unless `showRuin` is on (D1).
  */
 export function projectForPlayer(snap: GmSnapshot, youId: string): PlayerSnapshot {
@@ -138,7 +140,7 @@ export function projectForPlayer(snap: GmSnapshot, youId: string): PlayerSnapsho
   };
   return {
     session,
-    players: snap.players,
+    players: snap.players.filter((p) => p.presence === 'admitted' || p.id === youId),
     mobs: snap.mobs.filter((m) => m.revealed).map(projectMob),
     log: snap.log,
     youId,

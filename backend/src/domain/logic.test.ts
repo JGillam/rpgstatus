@@ -218,7 +218,26 @@ describe('projectForPlayer', () => {
     expect('maxHp' in mob).toBe(false);
     expect('actedThisRound' in mob).toBe(false);
     expect(out.youId).toBe('p1');
-    expect(out.players).toBe(snap.players); // roster passes through unchanged
+    expect(out.players).toEqual(snap.players); // admitted roster passes through
+  });
+
+  it('shows only admitted players, plus the caller whatever their presence', () => {
+    const snap: GmSnapshot = {
+      session: mkSession(),
+      players: [
+        mkPlayer({ id: 'p1', index: 1, presence: 'admitted' }),
+        mkPlayer({ id: 'p2', index: 2, presence: 'removed' }),
+        mkPlayer({ id: 'p3', index: 3, presence: 'pending' }),
+        mkPlayer({ id: 'p4', index: 4, presence: 'ignored' }),
+        mkPlayer({ id: 'p5', index: 5, presence: 'admitted' }),
+      ],
+      mobs: [],
+      log: [],
+    };
+
+    expect(projectForPlayer(snap, 'p1').players.map((p) => p.id)).toEqual(['p1', 'p5']);
+    // A kicked caller still sees their own record so the client can show "removed".
+    expect(projectForPlayer(snap, 'p2').players.map((p) => p.id)).toEqual(['p1', 'p2', 'p5']);
   });
 
   it('nulls ruin when showRuin is false and reveals it when true', () => {

@@ -106,7 +106,13 @@ interface BoardProps {
 }
 
 function PlayerBoard({ snapshot, code, token, freshness, onLeave, refresh }: BoardProps) {
-  const { session, players, mobs, log, youId } = snapshot;
+  const { session, mobs, log, youId } = snapshot;
+  // The server already drops non-admitted players (projectForPlayer); filter again so a
+  // stale cached snapshot can never resurrect a kicked character on the roster.
+  const players = useMemo(
+    () => snapshot.players.filter((p) => p.presence === 'admitted' || p.id === youId),
+    [snapshot.players, youId],
+  );
   const serverYou = players.find((p) => p.id === youId) ?? null;
 
   // Optimistic overlays: `overrides` merges over the server "you"; `gloryOverride`
