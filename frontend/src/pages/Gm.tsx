@@ -43,6 +43,7 @@ import { clearIdentity, loadIdentity } from '@/lib/identity';
 import { POLL_GM_MS, useSessionState } from '@/lib/useSessionState';
 import { coarseColor, coarseLabel, statusColor, statusLabel } from '@/lib/theme';
 import { CONDITIONS, conditionDef } from '@/lib/conditions';
+import { BoxTrack } from '@/components/BoxTrack';
 import { Dialog } from '@/components/Dialog';
 import { ReconnectingBanner, Takeover } from '@/components/Takeover';
 import { cn } from '@/lib/utils';
@@ -1111,8 +1112,6 @@ function PartyRoster({ players, actions }: { players: Player[]; actions: PlayerA
 function PlayerCard({ p, actions }: { p: Player; actions: PlayerActions }) {
   const dead = p.status === 'dead';
   const nameColor = dead ? 'var(--color-muted)' : 'var(--color-text)';
-  const woundPct = p.maxWounds > 0 ? Math.round((p.wounds / p.maxWounds) * 100) : 0;
-  const shockPct = p.maxShock > 0 ? Math.round((p.shock / p.maxShock) * 100) : 0;
 
   return (
     <div
@@ -1162,24 +1161,24 @@ function PlayerCard({ p, actions }: { p: Player; actions: PlayerActions }) {
       {/* wounds */}
       <StatRow
         label="WOUNDS"
-        text={`${p.wounds} / ${p.maxWounds}`}
+        name="Wounds"
+        current={p.wounds}
+        max={p.maxWounds}
         color="var(--color-wounds)"
-        pct={woundPct}
         numWidth="50px"
-        onDec={() => actions.onWounds(p, -1)}
-        onInc={() => actions.onWounds(p, 1)}
+        onDelta={(d) => actions.onWounds(p, d)}
       />
 
       {/* shock */}
       <div className="mt-[9px]">
         <StatRow
           label="SHOCK"
-          text={`${p.shock} / ${p.maxShock}`}
+          name="Shock"
+          current={p.shock}
+          max={p.maxShock}
           color="var(--color-shock)"
-          pct={shockPct}
           numWidth="46px"
-          onDec={() => actions.onShock(p, -1)}
-          onInc={() => actions.onShock(p, 1)}
+          onDelta={(d) => actions.onShock(p, d)}
         />
       </div>
 
@@ -1212,39 +1211,50 @@ function PlayerCard({ p, actions }: { p: Player; actions: PlayerActions }) {
   );
 }
 
+/**
+ * Wounds / Shock row on a party card (D30): reads as damage TAKEN, paper-sheet style.
+ * `current` is the stored remaining value; + takes a point (remaining − 1), − heals one,
+ * and tapping box N sets taken = N. `onDelta` is a change to the stored remaining value.
+ */
 function StatRow({
   label,
-  text,
+  name,
+  current,
+  max,
   color,
-  pct,
   numWidth,
-  onDec,
-  onInc,
+  onDelta,
 }: {
   label: string;
-  text: string;
+  name: string;
+  current: number;
+  max: number;
   color: string;
-  pct: number;
   numWidth: string;
-  onDec: () => void;
-  onInc: () => void;
+  onDelta: (d: number) => void;
 }) {
+  const taken = Math.max(0, max - current);
   return (
     <div>
-      <div className="mb-[5px] flex items-center justify-between">
+      <div className="mb-1.5 flex items-center justify-between">
         <span className="text-[9px] font-semibold leading-none tracking-[1px] text-muted">{label}</span>
-        <ValueStepper onDec={onDec} onInc={onInc}>
+        <ValueStepper onDec={() => onDelta(1)} onInc={() => onDelta(-1)}>
           <span
             className="px-2 text-center font-display text-[12px] font-semibold leading-none"
             style={{ color, minWidth: numWidth }}
           >
-            {text}
+            {taken} / {max}
           </span>
         </ValueStepper>
       </div>
-      <div className="h-2 overflow-hidden rounded-[2px] border border-default bg-track">
-        <div className="h-full" style={{ width: `${pct}%`, background: color }} />
-      </div>
+      <BoxTrack
+        max={max}
+        taken={taken}
+        color={color}
+        size="md"
+        label={name}
+        onSetTaken={(t) => onDelta(taken - t)}
+      />
     </div>
   );
 }
@@ -2046,7 +2056,7 @@ function HeroEditDialog({
             label="MAX WOUNDS"
             color="var(--color-wounds)"
             value={wounds}
-            now={view?.wounds ?? 0}
+            caption={`${Math.max(0, (view?.maxWounds ?? 0) - (view?.wounds ?? 0))} taken`}
             onChange={setWounds}
             onStep={stepWounds}
             onEnter={commit}
@@ -2055,7 +2065,7 @@ function HeroEditDialog({
             label="MAX SHOCK"
             color="var(--color-shock)"
             value={shock}
-            now={view?.shock ?? 0}
+            caption={`${Math.max(0, (view?.maxShock ?? 0) - (view?.shock ?? 0))} taken`}
             onChange={setShock}
             onStep={stepShock}
             onEnter={commit}
@@ -2184,7 +2194,7 @@ function MobEditDialog({
             label="MAX HP"
             color="var(--color-text)"
             value={hp}
-            now={view?.hp ?? 0}
+            caption={`now at ${view?.hp ?? 0}`}
             onChange={setHp}
             onStep={stepHp}
             onEnter={commit}
@@ -2193,7 +2203,7 @@ function MobEditDialog({
             label="MAX SHOCK"
             color="var(--color-shock)"
             value={shock}
-            now={view?.shock ?? 0}
+            caption={`now at ${view?.shock ?? 0}`}
             onChange={setShock}
             onStep={stepShock}
             onEnter={commit}
@@ -2207,12 +2217,12 @@ function MobEditDialog({
   );
 }
 
-/** One stepper column of the hero-edit dialog: label, − input +, "now at N" caption. */
+/** One stepper column of an edit dialog: label, − input +, and a current-value caption. */
 function MaxField({
   label,
   color,
   value,
-  now,
+  caption,
   onChange,
   onStep,
   onEnter,
@@ -2220,7 +2230,7 @@ function MaxField({
   label: string;
   color: string;
   value: string;
-  now: number;
+  caption: string;
   onChange: (v: string) => void;
   onStep: (d: number) => void;
   onEnter: () => void;
@@ -2251,7 +2261,7 @@ function MaxField({
           +
         </button>
       </div>
-      <span className="font-body text-[10px] italic leading-[1.35] text-faint">now at {now}</span>
+      <span className="font-body text-[10px] italic leading-[1.35] text-faint">{caption}</span>
     </div>
   );
 }
