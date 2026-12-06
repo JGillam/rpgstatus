@@ -1123,20 +1123,31 @@ function PlayerCard({ p, actions }: { p: Player; actions: PlayerActions }) {
         opacity: dead ? 0.55 : 1,
       }}
     >
-      {/* header */}
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 rounded-[3px] border border-default px-[5px] py-[3px] text-[9px] font-semibold leading-none text-muted">
-            P{p.index}
-          </span>
-          <span
-            className="truncate font-display text-base font-semibold leading-[1.1] tracking-[0.5px]"
-            style={{ color: nameColor, textDecoration: dead ? 'line-through' : 'none' }}
+      {/* header: full name on its own row (with kick in the corner), controls below */}
+      <div className="mb-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-start gap-2">
+            <span className="mt-px shrink-0 rounded-[3px] border border-default px-[5px] py-[3px] text-[9px] font-semibold leading-none text-muted">
+              P{p.index}
+            </span>
+            <span
+              className="min-w-0 break-words font-display text-base font-semibold leading-[1.15] tracking-[0.5px]"
+              style={{ color: nameColor, textDecoration: dead ? 'line-through' : 'none' }}
+            >
+              {p.name}
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label={`Kick ${p.name}`}
+            title={`Kick ${p.name}`}
+            onClick={() => actions.onKick(p)}
+            className="shrink-0 px-[3px] font-body text-[13px] font-semibold leading-none text-faint transition-colors hover:text-[#ff9498]"
           >
-            {p.name}
-          </span>
+            ×
+          </button>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {p.status === 'active' && <ActedButton acted={p.actedThisRound} onClick={() => actions.onActed(p)} />}
           <StatusSelect value={p.status} onChange={(s) => actions.onStatus(p, s)} />
           <button
@@ -1147,15 +1158,6 @@ function PlayerCard({ p, actions }: { p: Player; actions: PlayerActions }) {
             className="whitespace-nowrap rounded-[3px] border border-default bg-transparent px-2 py-1.5 font-display text-[9px] font-semibold leading-none tracking-[0.5px] text-muted transition-colors hover:border-gold hover:text-gold"
           >
             ✎ EDIT
-          </button>
-          <button
-            type="button"
-            aria-label={`Kick ${p.name}`}
-            title={`Kick ${p.name}`}
-            onClick={() => actions.onKick(p)}
-            className="px-[3px] font-body text-[13px] font-semibold leading-none text-faint transition-colors hover:text-[#ff9498]"
-          >
-            ×
           </button>
         </div>
       </div>
