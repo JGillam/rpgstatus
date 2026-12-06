@@ -306,6 +306,8 @@ describe('GET /state/{code} (getState)', () => {
     expect(mob).not.toHaveProperty('maxHp');
     expect(mob).not.toHaveProperty('actedThisRound');
     expect(mob).not.toHaveProperty('revealed');
+    expect(mob).not.toHaveProperty('shock');
+    expect(mob).not.toHaveProperty('maxShock');
   });
 
   it('rejects invalid, expired, and wrong-code tokens with 401; 404 when the session is gone', async () => {
@@ -468,6 +470,21 @@ describe('PATCH /sessions/{code}/players/{playerId} (updatePlayer)', () => {
     const gmRes = parse(await updatePlayer(makeEvent({ code, playerId, token: gmToken, body: { status: 'dead' } })));
     expect(gmRes.status).toBe(200);
     expect((gmRes.body.player as Player).status).toBe('dead');
+  });
+
+  it('lets only the GM rename a hero (trimmed, 1-24 chars)', async () => {
+    const { code, gmToken, playerId, playerToken } = await admittedPlayer();
+
+    const renamed = parse(await updatePlayer(makeEvent({ code, playerId, token: gmToken, body: { name: '  Alice ' } })));
+    expect(renamed.status).toBe(200);
+    expect((renamed.body.player as Player).name).toBe('Alice');
+
+    // A player can't rename themselves.
+    expect(parse(await updatePlayer(makeEvent({ code, playerId, token: playerToken, body: { name: 'Zed' } }))).status).toBe(403);
+    // Validation.
+    expect(parse(await updatePlayer(makeEvent({ code, playerId, token: gmToken, body: { name: '   ' } }))).status).toBe(400);
+    expect(parse(await updatePlayer(makeEvent({ code, playerId, token: gmToken, body: { name: 'x'.repeat(25) } }))).status).toBe(400);
+    expect(parse(await updatePlayer(makeEvent({ code, playerId, token: gmToken, body: { name: 7 } }))).status).toBe(400);
   });
 
   it('401s an invalid/missing token and 404s an unknown player', async () => {
@@ -659,6 +676,61 @@ describe('mobs (POST / PATCH / DELETE / duplicate)', () => {
     expect(copy).toMatchObject({ label: 'Grot', maxHp: 5, hp: 2, revealed: true });
     // Two mobs now exist (source + copy).
     expect(store.all().filter((i) => String(i.SK).startsWith('MOB#'))).toHaveLength(2);
+  });
+
+  it('tracks Shock: POST sets shock = maxShock (default 0 = none), PATCH re-clamps, duplicate copies', async () => {
+    const { code, gmToken } = await admittedPlayer();
+
+    // Default: no Shock track.
+    const [plain] = await addMobs(code, gmToken, { count: 1 });
+    expect(plain).toMatchObject({ maxShock: 0, shock: 0 });
+
+    const [mob] = await addMobs(code, gmToken, { label: 'Nob', maxHp: 10, maxShock: 5, count: 1 });
+    expect(mob).toMatchObject({ maxShock: 5, shock: 5 });
+    const mobId = mob!.id;
+
+    // shock clamps to 0..maxShock.
+    const over = parse(await mobs(makeEvent({ code, mobId, method: 'PATCH', token: gmToken, body: { shock: 99 } })));
+    expect(over.body.mob).toMatchObject({ shock: 5 });
+    const under = parse(await mobs(makeEvent({ code, mobId, method: 'PATCH', token: gmToken, body: { shock: -3 } })));
+    expect(under.body.mob).toMatchObject({ shock: 0 });
+
+    // Lowering maxShock pulls the stored current down; maxShock floors at 0.
+    await mobs(makeEvent({ code, mobId, method: 'PATCH', token: gmToken, body: { shock: 4 } }));
+    const lowered = parse(await mobs(makeEvent({ code, mobId, method: 'PATCH', token: gmToken, body: { maxShock: 2 } })));
+    expect(lowered.body.mob).toMatchObject({ maxShock: 2, shock: 2 });
+    const floored = parse(await mobs(makeEvent({ code, mobId, method: 'PATCH', token: gmToken, body: { maxShock: -1 } })));
+    expect(floored.body.mob).toMatchObject({ maxShock: 0, shock: 0 });
+
+    // Lowering maxHp alone also pulls hp down (no hp over max).
+    const hpLowered = parse(await mobs(makeEvent({ code, mobId, method: 'PATCH', token: gmToken, body: { maxHp: 4 } })));
+    expect(hpLowered.body.mob).toMatchObject({ maxHp: 4, hp: 4 });
+
+    // Duplicate carries the live shock track.
+    await mobs(makeEvent({ code, mobId, method: 'PATCH', token: gmToken, body: { maxShock: 6, shock: 3 } }));
+    const dup = parse(await mobs(makeEvent({ code, mobId, method: 'POST', token: gmToken })));
+    expect(dup.body.mob).toMatchObject({ maxShock: 6, shock: 3 });
+
+    // Non-integer values are rejected.
+    expect(parse(await mobs(makeEvent({ code, mobId, method: 'PATCH', token: gmToken, body: { shock: 'x' } }))).status).toBe(400);
+    expect(parse(await mobs(makeEvent({ code, method: 'POST', token: gmToken, body: { maxShock: 1.5 } }))).status).toBe(400);
+  });
+
+  it('reads a pre-Shock mob item as maxShock 0 and lets the GM add a Shock track to it', async () => {
+    const { code, gmToken } = await admittedPlayer();
+    seedMob(code, { id: 'legacy', hp: 4, maxHp: 6 }); // stored without maxShock/shock
+
+    const snap = parse(await getState(makeEvent({ code, token: gmToken }))).body as GmSnapshot;
+    expect(snap.mobs[0]).toMatchObject({ id: 'legacy', hp: 4, maxShock: 0, shock: 0 });
+
+    // Turning the track on starts it full (no explicit shock needed).
+    const res = parse(await mobs(makeEvent({ code, mobId: 'legacy', method: 'PATCH', token: gmToken, body: { maxShock: 4 } })));
+    expect(res.status).toBe(200);
+    expect(res.body.mob).toMatchObject({ hp: 4, maxShock: 4, shock: 4 });
+    // Once on, lowering re-clamps rather than refilling.
+    await mobs(makeEvent({ code, mobId: 'legacy', method: 'PATCH', token: gmToken, body: { shock: 1 } }));
+    const raised = parse(await mobs(makeEvent({ code, mobId: 'legacy', method: 'PATCH', token: gmToken, body: { maxShock: 6 } })));
+    expect(raised.body.mob).toMatchObject({ maxShock: 6, shock: 1 });
   });
 
   it('404s a PATCH/duplicate on an unknown mob', async () => {

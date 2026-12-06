@@ -40,6 +40,8 @@ const mkMob = (over: Partial<Mob> = {}): Mob => ({
   tier: 'Troops',
   maxHp: 10,
   hp: 10,
+  maxShock: 4,
+  shock: 4,
   revealed: true,
   actedThisRound: false,
   conditions: [],
@@ -217,6 +219,8 @@ describe('projectForPlayer', () => {
     expect('hp' in mob).toBe(false);
     expect('maxHp' in mob).toBe(false);
     expect('actedThisRound' in mob).toBe(false);
+    expect('shock' in mob).toBe(false);
+    expect('maxShock' in mob).toBe(false);
     expect(out.youId).toBe('p1');
     expect(out.players).toBe(snap.players); // roster passes through unchanged
   });

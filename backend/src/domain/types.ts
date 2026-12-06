@@ -87,13 +87,16 @@ export interface Mob {
   tier: MobTier;
   maxHp: number;
   hp: number;
+  /** Shock track (GM-only, never projected to players). maxShock 0 = no Shock track. */
+  maxShock: number;
+  shock: number;
   revealed: boolean;
   actedThisRound: boolean;
   conditions: AppliedCondition[];
 }
 
 /**
- * Player-facing mob projection: no exact hp/maxHp/actedThisRound, and only revealed
+ * Player-facing mob projection: no exact hp/maxHp/shock/actedThisRound, and only revealed
  * mobs are ever included in a PlayerSnapshot.
  */
 export interface MobPublicView {

@@ -1,5 +1,5 @@
 // PATCH /sessions/{code}/players/{playerId} — edit a character's mutable fields (§5, D16).
-// Body: a subset of { maxWounds?, wounds?, maxShock?, shock?, wrath?, status?, actedThisRound?, conditions? }.
+// Body: a subset of { name? (GM only), maxWounds?, wounds?, maxShock?, shock?, wrath?, status?, actedThisRound?, conditions? }.
 //   maxWounds/maxShock are the character-setup tracks (clamped to LIMITS); raising or
 //   lowering a max re-clamps the stored current track so it can never exceed the new max.
 // Auth: a player may edit ONLY their own character; the GM may edit any (authorize).
@@ -29,6 +29,7 @@ import {
 const STATUSES: readonly PlayerStatus[] = ['active', 'down', 'dying', 'dead', 'stable'];
 
 interface UpdateBody {
+  name?: unknown;
   maxWounds?: unknown;
   wounds?: unknown;
   maxShock?: unknown;
@@ -61,6 +62,17 @@ export const handler = async (
 
     const body = parseJson<UpdateBody>(event);
     const patch: PlayerPatch = {};
+
+    // Renaming a hero (typo fixes) is a GM correction, not a player self-edit.
+    if (body.name !== undefined) {
+      if (claims.role !== 'gm') throw forbidden('only the GM can rename a hero');
+      if (typeof body.name !== 'string') throw badRequest('name must be a string');
+      const name = body.name.trim();
+      if (name.length < LIMITS.name.min || name.length > LIMITS.name.max) {
+        throw badRequest(`name must be ${LIMITS.name.min}-${LIMITS.name.max} characters`);
+      }
+      patch.name = name;
+    }
 
     // Character-setup maxes first: a new max (clamped to LIMITS) re-clamps the stored
     // current track down so it can never exceed the max. The effective maxes then bound
