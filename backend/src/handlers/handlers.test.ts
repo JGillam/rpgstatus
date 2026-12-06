@@ -723,9 +723,14 @@ describe('mobs (POST / PATCH / DELETE / duplicate)', () => {
     const snap = parse(await getState(makeEvent({ code, token: gmToken }))).body as GmSnapshot;
     expect(snap.mobs[0]).toMatchObject({ id: 'legacy', hp: 4, maxShock: 0, shock: 0 });
 
-    const res = parse(await mobs(makeEvent({ code, mobId: 'legacy', method: 'PATCH', token: gmToken, body: { maxShock: 4, shock: 4 } })));
+    // Turning the track on starts it full (no explicit shock needed).
+    const res = parse(await mobs(makeEvent({ code, mobId: 'legacy', method: 'PATCH', token: gmToken, body: { maxShock: 4 } })));
     expect(res.status).toBe(200);
     expect(res.body.mob).toMatchObject({ hp: 4, maxShock: 4, shock: 4 });
+    // Once on, lowering re-clamps rather than refilling.
+    await mobs(makeEvent({ code, mobId: 'legacy', method: 'PATCH', token: gmToken, body: { shock: 1 } }));
+    const raised = parse(await mobs(makeEvent({ code, mobId: 'legacy', method: 'PATCH', token: gmToken, body: { maxShock: 6 } })));
+    expect(raised.body.mob).toMatchObject({ maxShock: 6, shock: 1 });
   });
 
   it('404s a PATCH/duplicate on an unknown mob', async () => {

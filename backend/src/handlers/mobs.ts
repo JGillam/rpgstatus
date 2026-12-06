@@ -151,7 +151,8 @@ async function patchMob(
     }
     maxShock = Math.max(LIMITS.mobMaxShock.min, body.maxShock);
     patch.maxShock = maxShock;
-    patch.shock = clamp(existing.shock, 0, maxShock);
+    // Turning a track on (0 → N) starts it full; otherwise re-clamp the current.
+    patch.shock = existing.maxShock === 0 ? maxShock : clamp(existing.shock, 0, maxShock);
   }
   if (body.shock !== undefined) {
     if (typeof body.shock !== 'number' || !Number.isInteger(body.shock)) {

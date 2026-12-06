@@ -476,7 +476,8 @@ function GmConsole({ snapshot, code, token, freshness, refresh, onEnded }: Conso
     }
     if (maxShock !== m.maxShock) {
       body.maxShock = maxShock;
-      Object.assign(overlay, { maxShock, shock: clampCurrent(m.shock, maxShock) });
+      // Mirrors the server: a new track (0 → N) starts full, else re-clamp.
+      Object.assign(overlay, { maxShock, shock: m.maxShock === 0 ? maxShock : clampCurrent(m.shock, maxShock) });
     }
     if (Object.keys(body).length) patchMob(m.id, overlay, body);
   };
