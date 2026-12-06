@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mockup — Wounds &amp; Shock as boxes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Spectral:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0d0b08; --bg-player: #0a0806; --panel: #16120b; --raised: #1d1810; --track: #2a2216;
+    --default: #3a3120; --strong: #55492e; --emphasis: #6a5c38;
+    --text: #ece4d0; --text-2: #cbc1a8; --muted: #a89e86; --faint: #6b6252;
+    --gold: #f0b429; --wounds: #ff4d52; --shock: #46b5f0; --wrath: #ff8a3d; --active: #3ecf6a;
+    --display: 'Cinzel', ui-serif, Georgia, serif; --body: 'Spectral', ui-serif, Georgia, serif;
+    --note: #ff3fd2;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #050403; color: var(--text); font-family: var(--body); -webkit-font-smoothing: antialiased; }
+  .page { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; padding: 28px; max-width: 1400px; margin: 0 auto; }
+  h1.mock-title { font-family: var(--display); font-size: 15px; letter-spacing: 2px; color: var(--muted); margin: 0 0 4px; font-weight: 600; }
+  .frame-label { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--faint); margin: 22px 0 8px; letter-spacing: .5px; }
+
+  /* ---------- product frame ---------- */
+  .frame { background: var(--bg); border: 1px solid #241d12; border-radius: 8px; padding: 18px; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+
+  /* GM party card (mirrors Gm.tsx PlayerCard) */
+  .card { width: 380px; background: var(--panel); border: 1px solid var(--default); border-left: 3px solid var(--active); border-radius: 5px; padding: 13px 14px; position: relative; }
+  .hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; }
+  .hdr-l { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .idx { border: 1px solid var(--default); border-radius: 3px; padding: 3px 5px; font-size: 9px; font-weight: 600; color: var(--muted); line-height: 1; }
+  .name { font-family: var(--display); font-weight: 600; font-size: 16px; letter-spacing: .5px; }
+  .hdr-r { display: flex; gap: 6px; align-items: center; }
+  .btn { font-family: var(--display); font-size: 9px; font-weight: 600; letter-spacing: .5px; border: 1px solid var(--default); color: var(--muted); background: transparent; border-radius: 3px; padding: 6px 8px; line-height: 1; white-space: nowrap; }
+  .btn.acted { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 55%, transparent); background: color-mix(in srgb, var(--gold) 7%, transparent); }
+  .btn.status { color: var(--active); }
+
+  .stat { margin-top: 10px; }
+  .stat:first-of-type { margin-top: 0; }
+  .stat-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .lbl { font-size: 9px; font-weight: 600; letter-spacing: 1px; color: var(--muted); line-height: 1; }
+  .stepper { display: inline-flex; align-items: center; border: 1px solid var(--default); border-radius: 3px; overflow: hidden; }
+  .stepper button { background: var(--raised); color: var(--text-2); border: 0; font-family: var(--display); font-size: 12px; font-weight: 600; padding: 4px 8px; line-height: 1; cursor: pointer; }
+  .stepper button + span, .stepper span + button { border-left: 1px solid var(--default); }
+  .stepper .num { font-family: var(--display); font-size: 12px; font-weight: 600; padding: 0 8px; min-width: 50px; text-align: center; line-height: 1; }
+
+  /* the old bar, for comparison */
+  .bar { height: 8px; border: 1px solid var(--default); border-radius: 2px; background: var(--track); overflow: hidden; }
+  .bar > i { display: block; height: 100%; }
+
+  /* the new box track */
+  .boxes { display: flex; flex-wrap: wrap; gap: 4px 7px; }
+  .grp { display: flex; gap: 3px; }
+  .box { width: 13px; height: 13px; border-radius: 2px; border: 1px solid var(--strong); background: var(--track); cursor: pointer; padding: 0; transition: background .08s, border-color .08s; }
+  .box:hover { border-color: var(--emphasis); }
+  .box.on { border-color: transparent; }
+  .wounds .box.on { background: var(--wounds); box-shadow: 0 0 6px color-mix(in srgb, var(--wounds) 35%, transparent); }
+  .shock  .box.on { background: var(--shock);  box-shadow: 0 0 6px color-mix(in srgb, var(--shock) 35%, transparent); }
+  .wounds .num { color: var(--wounds); } .shock .num { color: var(--shock); }
+
+  .wrath { display: flex; justify-content: space-between; align-items: center; margin-top: 13px; }
+  .wrath .num { color: var(--wrath); min-width: 24px; font-size: 14px; font-weight: 700; }
+
+  /* Player screen (mirrors Play.tsx, 430px column) */
+  .phone { width: 400px; background: var(--bg-player); border: 1px solid #241d12; border-radius: 14px; padding: 16px; }
+  .sect { font-family: var(--display); font-size: 10px; font-weight: 600; letter-spacing: 3px; color: var(--muted); margin: 4px 0 10px; }
+  .sect b { color: var(--gold); font-weight: 600; }
+  .you { background: var(--panel); border: 1px solid var(--emphasis); border-radius: 8px; padding: 14px; }
+  .you .name { font-size: 20px; }
+  .pill { border-radius: 999px; border: 1px solid color-mix(in srgb, var(--active) 40%, transparent); color: var(--active); font-size: 11px; font-weight: 600; padding: 4px 10px; background: rgba(0,0,0,.25); }
+  .you .stat { margin-top: 14px; }
+  .you .lbl { font-family: var(--display); font-size: 10px; letter-spacing: 2px; }
+  .you .stepper button { font-size: 16px; padding: 7px 13px; }
+  .you .stepper .num { font-size: 16px; min-width: 64px; }
+  .you .box { width: 22px; height: 22px; border-radius: 3px; }
+  .you .boxes { gap: 6px 10px; } .you .grp { gap: 4px; }
+
+  .party { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
+  .mate { background: var(--panel); border: 1px solid var(--default); border-radius: 6px; padding: 10px 12px; display: grid; grid-template-columns: 82px 1fr; gap: 6px 10px; align-items: center; }
+  .mate .name { font-size: 13px; grid-row: span 2; }
+  .mini { display: flex; align-items: center; gap: 8px; }
+  .mini .k { font-size: 9px; font-weight: 600; color: var(--muted); width: 8px; }
+  .mini .boxes { gap: 2px 5px; } .mini .grp { gap: 2px; }
+  .mini .box { width: 8px; height: 8px; border-radius: 1px; cursor: default; }
+
+  /* ---------- design notes (outside the product) ---------- */
+  .pin { position: absolute; width: 18px; height: 18px; border-radius: 50%; background: var(--note); color: #000; font: 700 10px/18px ui-monospace, Menlo, monospace; text-align: center; z-index: 2; box-shadow: 0 0 0 2px #050403; }
+  .rail { position: sticky; top: 20px; align-self: start; display: flex; flex-direction: column; gap: 10px; }
+  .design-note { border: 2px dashed var(--note); border-radius: 6px; padding: 10px 12px; font: 12px/1.45 ui-monospace, Menlo, monospace; color: #ffd6f6; background: #1a0716; }
+  .design-note b { display: inline-block; background: var(--note); color: #000; padding: 1px 6px; border-radius: 3px; margin-right: 6px; font-size: 10px; }
+  .design-note.q b { background: #ffe14d; }
+  .rail h2 { font: 700 11px ui-monospace, Menlo, monospace; color: var(--note); letter-spacing: 1px; margin: 0; }
+  .tag { font: 10px ui-monospace, Menlo, monospace; color: var(--note); }
+  @media (max-width: 1150px) { .page { grid-template-columns: minmax(0, 1fr); } .rail { position: static; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <main>
+    <h1 class="mock-title">MOCKUP · WOUNDS &amp; SHOCK AS BOXES</h1>
+    <span class="tag">Click boxes or the −/+ buttons to try it. Pink = design notes, not product copy.</span>
+
+    <div class="frame-label">GM console · party card — before (today) vs. after (boxes), same hero: 12 max Wounds with 5 taken, 6 max Shock with 2 taken</div>
+    <div class="frame"><div class="row" id="compare"></div></div>
+
+    <div class="frame-label">GM console · party cards at different damage levels</div>
+    <div class="frame"><div class="row" id="states"></div></div>
+
+    <div class="frame-label">Player screen (phone) · your character + the party</div>
+    <div class="frame" style="background:#050403;border:0;padding:0"><div class="row" id="phone"></div></div>
+  </main>
+
+  <aside class="rail">
+    <h2>DESIGN NOTES</h2>
+    <aside class="design-note" data-design-note="1"><b>NOTE 1</b>One box per point of max. A filled box is one Wound (or Shock) <i>taken</i>, filled left to right like a paper sheet. Empty boxes = what's left, so the max is always visible as the end of the row.</aside>
+    <aside class="design-note" data-design-note="2"><b>NOTE 2</b>Boxes come in groups of 5 with a wider gap, so 12 reads as "two fives and two" without counting. Rows wrap only between groups, never mid-group.</aside>
+    <aside class="design-note" data-design-note="3"><b>NOTE 3</b>Tap box N to mark N taken. Tapping the last filled box un-marks it (one step back). −/+ steppers stay for precise single steps. No data change: the server keeps storing <i>remaining</i>; taken = max − remaining.</aside>
+    <aside class="design-note q" data-design-note="4"><b>NOTE 4 · OPEN</b>The number beside the label now reads <i>taken / max</i> ("5 / 12") to match the filled boxes. Today it reads <i>remaining / max</i> ("7 / 12"). Showing both readings side by side would conflict, so pick one. If it's <i>taken</i>, + now means "take a Wound", the opposite of today's stepper.</aside>
+    <aside class="design-note" data-design-note="5"><b>NOTE 5</b>Scales to the D23 limits: 40 max Wounds is 8 groups, which wraps to 2 rows on a GM card and 3 on a phone. Max Shock (≤20) stays on one row on a GM card.</aside>
+    <aside class="design-note" data-design-note="6"><b>NOTE 6</b>Player boxes are 22px for thumbs. Party rows use 8px display-only boxes; they replace the current W 12/12 · S 6/6 mini bars.</aside>
+    <aside class="design-note q" data-design-note="7"><b>NOTE 7 · OPEN</b>Mobs keep the HP bar in this mockup: mob max HP has no upper limit, and a 60-box row stops being glanceable. Could switch mobs to boxes up to ~20 HP and bar above.</aside>
+  </aside>
+</div>
+
+<script>
+const GROUP = 5;
+
+function boxesHtml(max, taken, cls = '') {
+  let out = '<div class="boxes">';
+  for (let g = 0; g < max; g += GROUP) {
+    out += '<div class="grp">';
+    for (let i = g; i < Math.min(g + GROUP, max); i++) {
+      out += `<button type="button" class="box ${i < taken ? 'on' : ''} ${cls}" data-i="${i + 1}" aria-label="Mark ${i + 1} taken"></button>`;
+    }
+    out += '</div>';
+  }
+  return out + '</div>';
+}
+
+// --- stateful track widget -------------------------------------------------
+function track(el, { kind, label, max, taken, mode = 'boxes' }) {
+  const state = { max, taken };
+  const render = () => {
+    const num = `${state.taken} / ${state.max}`;
+    const viz = mode === 'bar'
+      ? `<div class="bar"><i style="width:${Math.round(((state.max - state.taken) / state.max) * 100)}%;background:var(--${kind})"></i></div>`
+      : boxesHtml(state.max, state.taken);
+    const numText = mode === 'bar' ? `${state.max - state.taken} / ${state.max}` : num;
+    el.innerHTML = `
+      <div class="stat ${kind}">
+        <div class="stat-top">
+          <span class="lbl">${label}</span>
+          <span class="stepper"><button type="button" data-d="-1" aria-label="Decrease ${label}">−</button><span class="num">${numText}</span><button type="button" data-d="1" aria-label="Increase ${label}">+</button></span>
+        </div>
+        ${viz}
+      </div>`;
+  };
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.d) {
+      // Bar mode keeps today's semantics (− lowers remaining = takes damage).
+      // Bar: the number is remaining, so − takes damage. Boxes: the number is taken, so + takes damage.
+      const d = Number(b.dataset.d);
+      state.taken = Math.min(state.max, Math.max(0, state.taken + (mode === 'bar' ? -d : d)));
+    } else if (b.dataset.i) {
+      const i = Number(b.dataset.i);
+      state.taken = state.taken === i ? i - 1 : i;
+    }
+    render();
+  });
+  render();
+}
+
+function gmCard({ name, idx, wounds, shock, mode = 'boxes', pins = [] }) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    ${pins.map((p) => `<span class="pin" style="${p.style}">${p.n}</span>`).join('')}
+    <div class="hdr">
+      <div class="hdr-l"><span class="idx">P${idx}</span><span class="name">${name}</span></div>
+      <div class="hdr-r"><span class="btn acted">○ MARK ACTED</span><span class="btn status">ACTIVE ▾</span><span class="btn">✎ EDIT</span></div>
+    </div>
+    <div class="w"></div><div class="s"></div>
+    <div class="wrath"><span class="lbl">WRATH</span><span class="stepper"><button type="button">−</button><span class="num">1</span><button type="button">+</button></span></div>`;
+  track(card.querySelector('.w'), { kind: 'wounds', label: 'WOUNDS', max: wounds[1], taken: wounds[0], mode });
+  track(card.querySelector('.s'), { kind: 'shock', label: 'SHOCK', max: shock[1], taken: shock[0], mode });
+  return card;
+}
+
+// Before / after
+const compare = document.getElementById('compare');
+compare.append(
+  gmCard({ name: 'Brother Tavian', idx: 1, wounds: [5, 12], shock: [2, 6], mode: 'bar' }),
+  gmCard({
+    name: 'Brother Tavian', idx: 1, wounds: [5, 12], shock: [2, 6],
+    pins: [{ n: 1, style: 'left:-9px;top:72px' }, { n: 2, style: 'left:96px;top:66px' }, { n: 4, style: 'right:-9px;top:44px' }],
+  }),
+);
+
+// Damage states
+document.getElementById('states').append(
+  gmCard({ name: 'Inquisitor Vale', idx: 2, wounds: [0, 10], shock: [0, 5] }),
+  gmCard({ name: 'Sister Imra', idx: 3, wounds: [9, 10], shock: [5, 5], pins: [{ n: 3, style: 'right:-9px;top:70px' }] }),
+  gmCard({ name: 'Ogryn Brask', idx: 4, wounds: [14, 30], shock: [3, 12], pins: [{ n: 5, style: 'right:-9px;top:70px' }] }),
+);
+
+// Phone
+const phone = document.createElement('div');
+phone.className = 'phone';
+phone.style.position = 'relative';
+phone.innerHTML = `
+  <span class="pin" style="left:-9px;top:120px">6</span>
+  <div class="sect"><b>◆</b> YOUR CHARACTER</div>
+  <div class="you">
+    <div class="hdr"><div class="hdr-l"><span class="idx">P1</span><span class="name">Brother Tavian</span></div><span class="pill">Active</span></div>
+    <div class="w"></div><div class="s"></div>
+  </div>
+  <div class="sect" style="margin-top:18px"><b>◆</b> THE PARTY</div>
+  <div class="party" id="party"></div>`;
+track(phone.querySelector('.w'), { kind: 'wounds', label: 'WOUNDS', max: 12, taken: 5 });
+track(phone.querySelector('.s'), { kind: 'shock', label: 'SHOCK', max: 6, taken: 2 });
+const party = phone.querySelector('#party');
+for (const [n, w, s] of [['Inquisitor Vale', [0, 10], [0, 5]], ['Sister Imra', [9, 10], [5, 5]], ['Ogryn Brask', [14, 30], [3, 12]]]) {
+  const m = document.createElement('div');
+  m.className = 'mate';
+  m.innerHTML = `<span class="name">${n}</span>
+    <div class="mini wounds"><span class="k">W</span>${boxesHtml(w[1], w[0])}</div>
+    <div class="mini shock"><span class="k">S</span>${boxesHtml(s[1], s[0])}</div>`;
+  party.append(m);
+}
+document.getElementById('phone').append(phone);
+</script>
+</body>
+</html>
