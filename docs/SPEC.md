@@ -90,6 +90,8 @@ bar on **abuse resistance**.
 | # | Decision |
 |---|---|
 | D28 | **Anonymous usage stats via TTL-reap harvesting.** A DynamoDB **Stream** (OLD_IMAGE) on the single table feeds a harvest Lambda whose event filter matches exactly "the DynamoDB TTL service REMOVEd a `META` item" (`userIdentity.principalId = dynamodb.amazonaws.com`, `SK = META`). At reap it writes one **permanent** row — `STATS#<yyyy-mm>` / `S#<createdAt>#<eventId>` with `{created, players (= nextPlayerIndex), rounds, state, harvestedAt}` — **no names, no join codes, no `ttl`**. Zero writes on the hot path; the SK reuses the stream eventID so retries overwrite instead of double-count. An **optional weekly reporter** (created only when the gitignored `statsEmail` CDK context is set — no personal address in the repo) aggregates the month partitions over `harvestedAt` (each session lands in exactly one email) and sends via SES. Counts trail creation by the TTL reap (~3–5 days). The landing footer's privacy bullet discloses the aggregate counts. |
+| D29 | **Mob Shock + GM name/mob edits (2026-12-06).** Mobs get an optional GM-only Shock track: `maxShock` (≥0; **0 = no track**, the default) and `shock` (clamped 0..maxShock). Items written before this read as `maxShock: 0`, so live sessions need no migration; players never see mob Shock (`projectMob` unchanged). The ✎ hero-edit dialog (D26) also fixes a mistyped **name** — `PATCH /players/{id}` accepts `name` from the **GM token only** (D23 limits). Mob rows get a matching ✎ EDIT dialog (name, max HP, max Shock); lowering either max re-clamps the current. Acted buttons read "○ MARK ACTED" and the round card counts mobs too. |
+| D30 | **Wounds/Shock render as paper-sheet boxes, read as damage taken (2026-12-06).** Heroes' Wounds and Shock show one box per point of max, filled left to right for each point **taken**, in groups of 5 (rows wrap only between groups), replacing the bars on the GM party cards, the player's own card and the party rows. Readouts show `taken / max`; **+ takes a point, − heals one**, and tapping box N sets taken = N (tapping the last filled box steps back one). **Display only:** storage and the API keep `wounds`/`shock` as *remaining* (taken = max − remaining), so live sessions and old clients are unaffected. A GM **max edit keeps damage taken** (the ✎ dialog sends the new max with remaining = new max − taken, floored at 0), superseding D26's keep-remaining re-clamp for heroes. Mobs keep the HP bar (no upper limit on mob HP). Mockup: `docs/mockups/wound-boxes.html`. |
 
 ---
 
@@ -270,7 +272,7 @@ Everything players see, denser, multi-column, **plus inline controls**:
 - **Round control:** **Next round** (confirm — resets acted flags); manual per-player acted toggles.
 - **Party panel:** each character editable — Wounds/Shock/Wrath steppers, **condition picker**
   (presets + custom), **status** dropdown (active/down/dying/dead/stable), **✎ hero-edit dialog**
-  (correct the setup **max** Wounds/Shock mid-session — D26). (GM override.)
+  (fix a mistyped name or the setup **max** Wounds/Shock mid-session — D26, D29). (GM override.)
 - **Mob panel:** **Add mob** dialog (label, tier, max HP, count 1–8, starts-hidden — D18) → defaults
   **unrevealed**; **inline rename** (click the name — D18); per-mob **acted** toggle (D15); **Reveal**
   toggle; **Duplicate**; exact-HP stepper **with the derived coarse badge shown beside it**;
@@ -359,7 +361,7 @@ One table, on-demand, **TTL (3 days)**. All of a session's items share the parti
 |---|---|---|---|
 | Session meta | `SESSION#<code>` | `META` | `state`, `glory`, `ruin`, `showRuin`, `round`, `settings{…}`, `gmTokenHash`, `nextPlayerIndex`, `createdAt`, `ttl` |
 | Player | `SESSION#<code>` | `PLAYER#<id>` | `index`, `name`, `maxWounds`, `wounds`, `maxShock`, `shock`, `wrath`, `conditions[]`, `status`, `actedThisRound`, `presence`, `playerTokenHash`, `joinedAt`, `ttl` |
-| Mob | `SESSION#<code>` | `MOB#<id>` | `label`, `tier`, `maxHp`, `hp`, `revealed`, `actedThisRound`, `conditions[]`, `ttl` |
+| Mob | `SESSION#<code>` | `MOB#<id>` | `label`, `tier`, `maxHp`, `hp`, `maxShock`, `shock` (D29), `revealed`, `actedThisRound`, `conditions[]`, `ttl` |
 | Log | `SESSION#<code>` | `LOG` | `e` (list of `[actorIndex, delta, typeCode, ts]`), `ttl` |
 | Session stats (D28) | `STATS#<yyyy-mm>` | `S#<createdAt>#<eventId>` | `created`, `players`, `rounds`, `state`, `harvestedAt` — written by the harvest Lambda at TTL reap; **permanent (no `ttl`)** |
 
@@ -374,7 +376,7 @@ One table, on-demand, **TTL (3 days)**. All of a session's items share the parti
   - Player edits only their `PLAYER#<id>`; GM may edit any item.
   - Mob duplicate = `PutItem` new `MOB#<id>` copied from source.
   - "Next round" = set every player's **and mob's** `actedThisRound=false` + bump `round` (D15).
-  - Mob rename/edit = GM-only `UpdateItem` on `MOB#<id>` (`label`, `tier`, `maxHp` — D18).
+  - Mob rename/edit = GM-only `UpdateItem` on `MOB#<id>` (`label`, `tier`, `maxHp`, `maxShock` — D18, D29).
   - Add mob = **N `PutItem`s** for `count` (1–8) individual `MOB#` items (D24).
   - Admit = set `presence='admitted'` + assign `index`; **Ignore/Kick = set `presence='ignored'|'removed'`** (soft tombstone; TTL cleans up — never a hard delete, D21).
 

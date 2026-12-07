@@ -18,6 +18,7 @@ import { coarseColor, coarseLabel, statusColor, statusLabel } from '@/lib/theme'
 import { CONDITIONS, conditionDef } from '@/lib/conditions';
 import { FreshnessDot } from '@/components/FreshnessDot';
 import { BottomSheet } from '@/components/BottomSheet';
+import { BoxTrack } from '@/components/BoxTrack';
 import { ReconnectingBanner, Takeover } from '@/components/Takeover';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -242,9 +243,13 @@ function PlayerBoard({ snapshot, code, token, freshness, onLeave, refresh }: Boa
     URL.revokeObjectURL(url);
   };
 
-  const roster = players.map((p) => (you && p.id === youId ? you : p));
+  // Only admitted players are on the table: the snapshot's roster also carries lobby
+  // (pending), ignored and kicked ('removed') tombstones (D21). Those stay in `players`
+  // so nameByIndex can still name their past log entries, but never render as seats.
+  const seated = players.filter((p) => p.presence === 'admitted');
+  const roster = seated.map((p) => (you && p.id === youId ? you : p));
   const actedCount = roster.filter((p) => p.actedThisRound).length;
-  const others = players.filter((p) => p.id !== youId);
+  const others = seated.filter((p) => p.id !== youId);
   const tooltipDef = tooltipId ? conditionDef(tooltipId) : undefined;
 
   return (
@@ -749,6 +754,7 @@ function YourCard({
       <div className="mt-4 flex flex-col gap-3.5">
         <StatBar
           label="WOUNDS"
+          name="Wounds"
           value={you.wounds}
           max={you.maxWounds}
           color="var(--color-wounds)"
@@ -756,6 +762,7 @@ function YourCard({
         />
         <StatBar
           label="SHOCK"
+          name="Shock"
           value={you.shock}
           max={you.maxShock}
           color="var(--color-shock)"
@@ -810,20 +817,27 @@ function YourCard({
   );
 }
 
+/**
+ * Wounds / Shock on the player's own card (D30): reads as damage TAKEN, paper-sheet
+ * style. `value` is the stored remaining value; + takes a point, − heals one, and
+ * tapping box N sets taken = N. `onDelta` is a change to the stored remaining value.
+ */
 function StatBar({
   label,
+  name,
   value,
   max,
   color,
   onDelta,
 }: {
   label: string;
+  name: string;
   value: number;
   max: number;
   color: string;
   onDelta: (d: number) => void;
 }) {
-  const pct = max > 0 ? Math.round((value / max) * 100) : 0;
+  const taken = Math.max(0, max - value);
   return (
     <div>
       <div className="flex items-center justify-between gap-3">
@@ -831,18 +845,29 @@ function StatBar({
           {label}
         </span>
         <StepperGroup
-          label={label}
-          value={value}
-          onDec={() => onDelta(-1)}
-          onInc={() => onDelta(1)}
-          decDisabled={value <= 0}
-          incDisabled={value >= max}
+          label={`${name} taken`}
+          value={
+            <>
+              {taken}
+              <span className="px-1 text-[13px] font-semibold text-faint">/</span>
+              <span className="text-[15px] font-semibold text-muted">{max}</span>
+            </>
+          }
+          valueColor={color}
+          onDec={() => onDelta(1)}
+          onInc={() => onDelta(-1)}
+          decDisabled={taken <= 0}
+          incDisabled={taken >= max}
         />
       </div>
-      <div className="mt-2 h-[11px] overflow-hidden rounded-[3px] border border-default bg-track">
-        <div
-          className="h-full transition-[width] duration-300"
-          style={{ width: `${pct}%`, backgroundColor: color }}
+      <div className="mt-2.5">
+        <BoxTrack
+          max={max}
+          taken={taken}
+          color={color}
+          size="lg"
+          label={name}
+          onSetTaken={(t) => onDelta(taken - t)}
         />
       </div>
     </div>
@@ -858,7 +883,7 @@ function StepperGroup({
   incDisabled,
   label,
 }: {
-  value: number;
+  value: ReactNode;
   valueColor?: string;
   onDec: () => void;
   onInc: () => void;
@@ -878,7 +903,7 @@ function StepperGroup({
         −
       </button>
       <span
-        className="grid min-w-10 place-items-center border-x border-strong px-1 font-display text-lg font-bold tabular-nums text-text"
+        className="flex min-w-10 items-baseline justify-center border-x border-strong px-2 py-1 font-display text-lg font-bold tabular-nums text-text"
         style={valueColor ? { color: valueColor } : undefined}
       >
         {value}
@@ -941,7 +966,7 @@ function PartyRow({
 }) {
   const dead = player.status === 'dead';
   const hurt =
-    player.status !== 'active' || player.wounds < player.maxWounds || player.shock > 0;
+    player.status !== 'active' || player.wounds < player.maxWounds || player.shock < player.maxShock;
   return (
     <div
       className="rounded-[5px] border border-l-[3px] px-3 py-[11px]"
@@ -970,15 +995,17 @@ function PartyRow({
         </span>
       </div>
       <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
-        <MiniBar
+        <MiniTrack
           label="W"
+          name="Wounds"
           value={player.wounds}
           max={player.maxWounds}
           fillColor="var(--color-wounds)"
           numColor="#ff8085"
         />
-        <MiniBar
+        <MiniTrack
           label="S"
+          name="Shock"
           value={player.shock}
           max={player.maxShock}
           fillColor="var(--color-shock)"
@@ -996,30 +1023,33 @@ function PartyRow({
   );
 }
 
-function MiniBar({
+/** A teammate's Wounds / Shock on a party row: display-only boxes, read as TAKEN (D30). */
+function MiniTrack({
   label,
+  name,
   value,
   max,
   fillColor,
   numColor,
 }: {
   label: string;
+  name: string;
   value: number;
   max: number;
   fillColor: string;
   numColor: string;
 }) {
-  const pct = max > 0 ? Math.round((value / max) * 100) : 0;
+  const taken = Math.max(0, max - value);
   return (
-    <div className="flex items-center gap-1.5">
-      <span className="text-[10px] font-semibold" style={{ color: numColor }}>
+    <div className="flex items-start gap-1.5">
+      <span className="text-[10px] font-semibold leading-[11px]" style={{ color: numColor }}>
         {label}
       </span>
-      <div className="h-[5px] flex-1 overflow-hidden rounded-full bg-track">
-        <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: fillColor }} />
+      <div className="min-w-0 flex-1 pt-0.5">
+        <BoxTrack max={max} taken={taken} color={fillColor} size="sm" label={name} />
       </div>
-      <span className="shrink-0 text-[10px] tabular-nums" style={{ color: numColor }}>
-        {value}/{max}
+      <span className="shrink-0 text-[10px] leading-[11px] tabular-nums" style={{ color: numColor }}>
+        {taken}/{max}
       </span>
     </div>
   );

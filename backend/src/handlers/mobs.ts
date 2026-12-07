@@ -32,6 +32,7 @@ interface CreateBody {
   label?: unknown;
   tier?: unknown;
   maxHp?: unknown;
+  maxShock?: unknown;
   count?: unknown;
   startsHidden?: unknown;
 }
@@ -41,6 +42,8 @@ interface PatchBody {
   tier?: unknown;
   maxHp?: unknown;
   hp?: unknown;
+  maxShock?: unknown;
+  shock?: unknown;
   revealed?: unknown;
   actedThisRound?: unknown;
   conditions?: unknown;
@@ -79,6 +82,14 @@ async function createMobs(
   }
   maxHp = Math.max(LIMITS.mobMaxHp.min, maxHp); // floor at 1
 
+  let maxShock: number = DEFAULTS.mob.maxShock;
+  if (body.maxShock !== undefined) {
+    if (typeof body.maxShock !== 'number' || !Number.isInteger(body.maxShock)) {
+      throw badRequest('maxShock must be an integer');
+    }
+    maxShock = Math.max(LIMITS.mobMaxShock.min, body.maxShock); // floor at 0 (no track)
+  }
+
   let count: number = DEFAULTS.mob.count;
   if (body.count !== undefined) {
     if (typeof body.count !== 'number' || !Number.isInteger(body.count)) {
@@ -94,12 +105,12 @@ async function createMobs(
     startsHidden = body.startsHidden;
   }
 
-  const spec: MobSpec = { label, tier, maxHp, startsHidden };
+  const spec: MobSpec = { label, tier, maxHp, maxShock, startsHidden };
   const mobs = await repo.addMobs(code, spec, count);
   return json(200, { mobs });
 }
 
-/** PATCH /mobs/{mobId} — edit one mob (hp clamped to 0..maxHp). */
+/** PATCH /mobs/{mobId} — edit one mob (hp clamped to 0..maxHp, shock to 0..maxShock). */
 async function patchMob(
   event: APIGatewayProxyEventV2,
   repo: Repo,
@@ -128,6 +139,26 @@ async function patchMob(
       throw badRequest('hp must be an integer');
     }
     patch.hp = clamp(body.hp, 0, maxHp); // clamp to the new-or-existing maxHp
+  } else if (patch.maxHp !== undefined) {
+    patch.hp = clamp(existing.hp, 0, maxHp); // a lowered max pulls the current down
+  }
+
+  // Shock mirrors HP: a new max (floor 0 = no track) re-clamps the stored current.
+  let maxShock = existing.maxShock;
+  if (body.maxShock !== undefined) {
+    if (typeof body.maxShock !== 'number' || !Number.isInteger(body.maxShock)) {
+      throw badRequest('maxShock must be an integer');
+    }
+    maxShock = Math.max(LIMITS.mobMaxShock.min, body.maxShock);
+    patch.maxShock = maxShock;
+    // Turning a track on (0 → N) starts it full; otherwise re-clamp the current.
+    patch.shock = existing.maxShock === 0 ? maxShock : clamp(existing.shock, 0, maxShock);
+  }
+  if (body.shock !== undefined) {
+    if (typeof body.shock !== 'number' || !Number.isInteger(body.shock)) {
+      throw badRequest('shock must be an integer');
+    }
+    patch.shock = clamp(body.shock, 0, maxShock);
   }
   if (body.revealed !== undefined) {
     if (typeof body.revealed !== 'boolean') throw badRequest('revealed must be a boolean');
