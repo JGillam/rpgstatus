@@ -376,6 +376,35 @@ describe('POST /sessions/{code}/glory (glory)', () => {
     expect(parse(await glory(makeEvent({ code, token: 'not.a.token', body: { delta: 1 } }))).status).toBe(401);
     expect(parse(await glory(makeEvent({ code, token: gmToken, body: { delta: 1.5 } }))).status).toBe(400);
   });
+
+  it('rejects a kicked player with 403 (token still signed-valid) while an admitted player and the GM succeed', async () => {
+    const { code, gmToken, playerId, playerToken } = await admittedPlayer();
+
+    // A second admitted player in the same session keeps working after the first is kicked.
+    const other = await join(code, 'Cat');
+    await admit(makeEvent({ code, token: gmToken, body: { playerId: other.playerId } }));
+    const otherToken = parse(await claim(makeEvent({ code, body: other }))).body.playerToken as string;
+
+    expect(parse(await glory(makeEvent({ code, token: playerToken, body: { delta: 1 } }))).body).toEqual({ glory: 1 });
+
+    await kick(makeEvent({ code, token: gmToken, body: { playerId } }));
+
+    const denied = parse(await glory(makeEvent({ code, token: playerToken, body: { delta: 1 } })));
+    expect(denied.status).toBe(403);
+    expect(denied.body.error).toBe('forbidden');
+    // Nothing written: pool unchanged, no extra log entry.
+    expect(store.get(`SESSION#${code}`, 'META')!.glory).toBe(1);
+    expect((store.get(`SESSION#${code}`, 'LOG')!.e as LogEntry[]).length).toBe(1);
+
+    expect(parse(await glory(makeEvent({ code, token: otherToken, body: { delta: 1 } }))).body).toEqual({ glory: 2 });
+    expect(parse(await glory(makeEvent({ code, token: gmToken, body: { delta: 1 } }))).body).toEqual({ glory: 3 });
+  });
+
+  it('rejects a player token whose index matches no player with 403', async () => {
+    const { code } = await admittedPlayer();
+    const ghost = sign({ code, role: 'player', playerIndex: 99, exp: nowSec() + 3600 });
+    expect(parse(await glory(makeEvent({ code, token: ghost, body: { delta: 1 } }))).status).toBe(403);
+  });
 });
 
 // --- updatePlayer ---------------------------------------------------------
@@ -492,6 +521,26 @@ describe('PATCH /sessions/{code}/players/{playerId} (updatePlayer)', () => {
     expect(parse(await updatePlayer(makeEvent({ code, playerId, body: { wounds: 1 } }))).status).toBe(401);
     expect(parse(await updatePlayer(makeEvent({ code, playerId, token: 'garbage', body: { wounds: 1 } }))).status).toBe(401);
     expect(parse(await updatePlayer(makeEvent({ code, playerId: 'no-such-id', token: gmToken, body: { wounds: 1 } }))).status).toBe(404);
+  });
+
+  it('rejects a kicked player editing their own character with 403; the GM can still edit them', async () => {
+    const { code, gmToken, playerId, playerToken } = await admittedPlayer();
+
+    expect(parse(await updatePlayer(makeEvent({ code, playerId, token: playerToken, body: { wounds: 5 } }))).status).toBe(200);
+
+    await kick(makeEvent({ code, token: gmToken, body: { playerId } }));
+
+    const denied = parse(await updatePlayer(makeEvent({ code, playerId, token: playerToken, body: { wounds: 1 } })));
+    expect(denied.status).toBe(403);
+    expect(store.get(`SESSION#${code}`, `PLAYER#${playerId}`)!.wounds).toBe(5); // unchanged
+
+    const gm = parse(await updatePlayer(makeEvent({ code, playerId, token: gmToken, body: { wounds: 3 } })));
+    expect(gm.status).toBe(200);
+    expect((gm.body.player as Player).wounds).toBe(3);
+
+    // GET /state still answers the kicked player so the UI can show the "Removed" takeover.
+    const state = parse(await getState(makeEvent({ code, token: playerToken })));
+    expect(state.status).toBe(200);
   });
 });
 
